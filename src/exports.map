@@ -1,0 +1,4 @@
+{
+  global: libinput_event_pointer_get_dx; libinput_event_pointer_get_dy; libinput_event_destroy;
+  local: *;
+};
