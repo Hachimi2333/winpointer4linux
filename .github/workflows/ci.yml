@@ -77,7 +77,8 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates git build-essential cmake ninja-build pkg-config libgtest-dev \
             libinput-dev libudev-dev libglib2.0-dev libglib2.0-bin libsdl3-dev \
-            gnome-shell gnome-session-bin yaru-theme-gnome-shell dbus systemd \
+            gnome-shell gnome-session-bin gnome-session-common yaru-theme-gnome-shell \
+            dbus dbus-user-session systemd \
             xwayland x11-utils x11-xkb-utils libgl1-mesa-dri libegl-mesa0 libglx-mesa0 \
             fonts-dejavu-core
           install -d -m 1777 /tmp/.X11-unix
@@ -96,16 +97,26 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Build and test as an unprivileged user
+      - name: Build as an unprivileged user
         run: |
           chown -R wpltest:wpltest "$GITHUB_WORKSPACE"
-          runuser -u wpltest -- bash -eux -o pipefail <<'TESTS'
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build --parallel 2
-          build/winpointer4linux check
-          tests/install.sh
-          tests/startup.sh
-          WPL_BASELINE=1 tests/headless.sh
-          tests/headless.sh
-          WPL_DELAYED_LAYOUT=1 tests/headless.sh
-          TESTS
+          runuser -u wpltest -- cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          runuser -u wpltest -- cmake --build build --parallel 2
+      - name: Check Shell startup and libinput bindings
+        id: probe
+        run: runuser -u wpltest -- build/winpointer4linux check
+      # After the probe succeeds, report all independent scenarios even if one fails.
+      - name: Test installation and recovery
+        run: runuser -u wpltest -- tests/install.sh
+      - name: Test login startup guard
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
+        run: runuser -u wpltest -- tests/startup.sh
+      - name: Replay native input on Wayland and XWayland
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
+        run: runuser -u wpltest -- env WPL_BASELINE=1 tests/headless.sh
+      - name: Replay adapted input with mixed display scaling
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
+        run: runuser -u wpltest -- tests/headless.sh
+      - name: Test delayed monitor layout recovery
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
+        run: runuser -u wpltest -- env WPL_DELAYED_LAYOUT=1 tests/headless.sh
