@@ -37,7 +37,7 @@ jobs:
       - name: Check formatting and Bash syntax
         run: |
           PATH="/usr/lib/llvm-22/bin:$PATH" ./scripts/format.sh --check
-          for script in scripts/*.sh tests/*.sh; do bash -n "$script"; done
+          for script in install.sh scripts/*.sh tests/*.sh; do bash -n "$script"; done
       - name: Build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -108,6 +108,9 @@ jobs:
       # After the probe succeeds, report all independent scenarios even if one fails.
       - name: Test installation and recovery
         run: runuser -u wpltest -- tests/install.sh
+      - name: Test install.sh with an isolated Git remote and home
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
+        run: runuser -u wpltest -- tests/installer.sh
       - name: Test login startup guard
         if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
         run: runuser -u wpltest -- tests/startup.sh

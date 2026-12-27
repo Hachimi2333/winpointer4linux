@@ -20,31 +20,47 @@ By default, pointer speed is `10/20`, Enhance Pointer Precision (EPP) is enabled
 
 ## Prerequisites
 
-- **Build:** C++23 compiler (tested with GCC 15.3), CMake ≥ 3.25, Ninja, `pkg-config`, `libinput`, `libudev`, GLib/GObject, and GoogleTest.
+- **Build:** Git, a C++23 compiler (tested with GCC 15.3), CMake ≥ 3.25, Ninja, `pkg-config`, `libinput`, `libudev`, and GLib/GObject.
 - **Compatibility check and activation:** Ubuntu amd64, GNOME Shell and Mutter 51.x, libinput.so.10, `dpkg-query`, Bash, `dbus-run-session`, and a working headless GNOME Shell.
-- **Full input replay (optional):** Xwayland, SDL3 development files, `gdbus`, and `xdpyinfo`.
+- **Development tests (optional):** Unit tests use GoogleTest. Full input replay also requires Xwayland, SDL3 development files, `gdbus`, and `xdpyinfo`.
 - **Developer checks (optional):** `clang-format`, `clang-tidy`, and `clangd`.
 
-On Ubuntu:
+Install any missing dependencies on Ubuntu Desktop. The installer never installs system packages.
 
 ```bash
 sudo apt update
-sudo apt install --no-install-recommends build-essential cmake ninja-build pkg-config \
-    libgtest-dev libinput-dev libudev-dev libglib2.0-dev libsdl3-dev dbus-daemon x11-utils
+sudo apt install --no-install-recommends git build-essential cmake ninja-build pkg-config \
+    libinput-dev libudev-dev libglib2.0-dev dbus-daemon
 ```
 
-## Build and Verify
+## Install, Update, or Uninstall
 
-Clone with submodules (or initialize them if already cloned):
+Run these commands as your desktop user. If you already have a checkout, run `./install.sh install` in its root directory.
 
 ```bash
-git clone --recurse-submodules https://github.com/Hachimi2333/winpointer4linux.git
+git clone https://github.com/Hachimi2333/winpointer4linux.git
 cd winpointer4linux
+./install.sh install
 ```
 
-If you cloned without `--recurse-submodules`:
+Choose one command from the project directory.
+
+| Command | Purpose |
+| --- | --- |
+| `./install.sh install` | Install or reinstall the current checkout. Initializes submodules and builds in a separate `build-install/` directory. |
+| `./install.sh update` | Run `git pull --ff-only` on the current branch, then run the updated installer. Stops if the branch has diverged. |
+| `./install.sh uninstall` | Use the installed program to disable and remove it. Keeps the configuration and checkout, with no rebuild. |
+
+Installation and updates validate your configuration and probe GNOME compatibility in a staging directory before replacing files under `~/.local` and enabling the adapter. If activation fails, the script restores the previous program files. It creates a sample configuration only if missing. The default path is `~/.config/winpointer4linux/config.ini`, respecting `XDG_CONFIG_HOME`.
+
+**Run the script without sudo.** Save your work, log out, and log back in to Ubuntu to apply the change. The script leaves the current desktop running. Check the result with `~/.local/bin/winpointer4linux status` after logging back in.
+
+## Development Build and Verification
+
+To run the development tests, install the additional test dependencies and initialize submodules in the checkout.
 
 ```bash
+sudo apt install --no-install-recommends libgtest-dev libsdl3-dev xwayland libglib2.0-bin x11-utils
 git submodule update --init --recursive
 ```
 
@@ -57,6 +73,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 build/winpointer4linux check
 tests/install.sh
+tests/installer.sh
 tests/startup.sh
 WPL_BASELINE=1 tests/headless.sh
 tests/headless.sh
@@ -66,6 +83,7 @@ WPL_DELAYED_LAYOUT=1 tests/headless.sh
 - `ctest` runs the upstream engine, pointer motion, and compatibility policy tests.
 - `build/winpointer4linux check` tests the library in the build tree before installation. The installed command tests the copy under `~/.local`.
 - `tests/install.sh` checks configuration parsing, enable, rollback on reload failure, preflight guards, disable, and uninstall in a temporary home. Both installation and startup tests run without reloading the desktop user's systemd manager.
+- `tests/installer.sh` uses a temporary home and a local Git remote to exercise installation, fast-forward updates, failure recovery, and removal through the root script.
 - `tests/startup.sh` launches an isolated Ubuntu-mode headless GNOME Shell and checks symbol bindings.
 - `tests/headless.sh` replays synthetic reports across two virtual monitors with mixed scaling (`125%` and `166.67%`) and compares relative motion delivery against the baseline run (`WPL_BASELINE=1`).
 - `WPL_DELAYED_LAYOUT=1` keeps a monitor change in progress during the startup check and verifies that the marker survives until the layout recovers.
@@ -76,14 +94,14 @@ The [CI workflow](.github/workflows/ci.yml) checks formatting, Bash syntax, comp
 
 Replay uses synthetic USB mouse metadata. CI needs no physical mouse or connection to your desktop. Recheck the local installation after an upgrade.
 
-## Installation
+## Manual Installation of a Development Build
 
 After verification passes, install into `~/.local`, copy the sample configuration only on a fresh setup, and enable the systemd user drop-in:
 
 ```bash
 cmake --install build --prefix "$HOME/.local"
-mkdir -p ~/.config/winpointer4linux
-test -e ~/.config/winpointer4linux/config.ini || install -m 600 config.example.ini ~/.config/winpointer4linux/config.ini
+config="${XDG_CONFIG_HOME:-$HOME/.config}/winpointer4linux/config.ini"
+test -e "$config" || install -Dm600 config.example.ini "$config"
 ~/.local/bin/winpointer4linux enable
 ```
 

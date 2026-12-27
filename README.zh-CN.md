@@ -20,31 +20,47 @@
 
 ## 环境要求
 
-- **构建：** C++23 编译器（实测 GCC 15.3）、CMake ≥ 3.25、Ninja、`pkg-config`、`libinput`、`libudev`、GLib/GObject 和 GoogleTest。
+- **构建：** Git、C++23 编译器（实测 GCC 15.3）、CMake ≥ 3.25、Ninja、`pkg-config`、`libinput`、`libudev` 和 GLib/GObject。
 - **兼容性检查与启用：** Ubuntu amd64、GNOME Shell 与 Mutter 51.x、libinput.so.10、`dpkg-query`、Bash、`dbus-run-session` 和可运行的无头 GNOME Shell。
-- **完整输入回放（可选）：** Xwayland、SDL3 开发文件、`gdbus` 和 `xdpyinfo`。
+- **开发测试（可选）：** 单元测试使用 GoogleTest。完整输入回放还需 Xwayland、SDL3 开发文件、`gdbus` 和 `xdpyinfo`。
 - **开发检查（可选）：** `clang-format`、`clang-tidy` 和 `clangd`。
 
-在 Ubuntu 上安装依赖：
+在 Ubuntu 桌面上首次构建时，可按需安装缺少的依赖。脚本不会自动安装系统软件包。
 
 ```bash
 sudo apt update
-sudo apt install --no-install-recommends build-essential cmake ninja-build pkg-config \
-    libgtest-dev libinput-dev libudev-dev libglib2.0-dev libsdl3-dev dbus-daemon x11-utils
+sudo apt install --no-install-recommends git build-essential cmake ninja-build pkg-config \
+    libinput-dev libudev-dev libglib2.0-dev dbus-daemon
 ```
 
-## 构建与验证
+## 安装、更新与卸载
 
-克隆仓库并拉取子模块：
+首次使用时，以平时登录桌面的用户运行以下命令。已有仓库可以直接进入项目目录，运行 `./install.sh install`。
 
 ```bash
-git clone --recurse-submodules https://github.com/Hachimi2333/winpointer4linux.git
+git clone https://github.com/Hachimi2333/winpointer4linux.git
 cd winpointer4linux
+./install.sh install
 ```
 
-如果此前克隆时未包含子模块：
+以后在项目目录中按需选择一条命令。
+
+| 命令 | 用途 |
+| --- | --- |
+| `./install.sh install` | 安装或重装当前源码，自动初始化子模块，在独立的 `build-install/` 目录中编译。 |
+| `./install.sh update` | 执行 `git pull --ff-only` 更新当前分支，再用拉取后的脚本安装。分支已分叉时停止。 |
+| `./install.sh uninstall` | 调用已安装程序禁用并卸载，保留配置和源码，无需重新构建。 |
+
+安装和更新都会先校验配置，在临时目录中检查 GNOME 兼容性，通过后替换 `~/.local` 下的程序文件并启用。启用失败会恢复先前的程序文件。配置仅在缺失时从样例创建，默认路径为 `~/.config/winpointer4linux/config.ini`，也支持 `XDG_CONFIG_HOME`。
+
+**请勿使用 sudo 运行脚本。** 操作完成后，保存工作并正常注销、重新登录 Ubuntu。脚本不会重启当前桌面。重新登录后用 `~/.local/bin/winpointer4linux status` 查看状态。
+
+## 开发构建与验证
+
+需要运行开发测试时，额外安装测试依赖，并在项目目录中初始化子模块。
 
 ```bash
+sudo apt install --no-install-recommends libgtest-dev libsdl3-dev xwayland libglib2.0-bin x11-utils
 git submodule update --init --recursive
 ```
 
@@ -57,6 +73,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 build/winpointer4linux check
 tests/install.sh
+tests/installer.sh
 tests/startup.sh
 WPL_BASELINE=1 tests/headless.sh
 tests/headless.sh
@@ -66,6 +83,7 @@ WPL_DELAYED_LAYOUT=1 tests/headless.sh
 - `ctest` 运行上游引擎、指针运动与兼容性规则的单元测试。
 - `build/winpointer4linux check` 用构建目录中的库测试当前系统，无需安装。下文的已安装命令检查 `~/.local` 中的库。
 - `tests/install.sh` 在临时目录中离线验证配置解析、启用、重载失败回滚、启动前检查、禁用与卸载流程。安装和启动测试都不会重载当前桌面的 systemd 用户服务。
+- `tests/installer.sh` 使用临时主目录和本地 Git 仓库，验证根目录脚本的安装、快进更新、失败恢复和卸载流程。
 - `tests/startup.sh` 在隔离的 Ubuntu 模式无头 GNOME Shell 中验证加载与符号绑定。
 - `tests/headless.sh` 在双虚拟屏混合缩放（`125%` 和 `166.67%`）下回放合成输入，并与基线（`WPL_BASELINE=1`）对照相对位移投递。
 - `WPL_DELAYED_LAYOUT=1` 模拟检查启动状态时屏幕布局仍在切换，验证保护标记在布局恢复前保留、恢复后清除。
@@ -76,14 +94,14 @@ WPL_DELAYED_LAYOUT=1 tests/headless.sh
 
 回放使用模拟的 USB 鼠标信息。CI 无需实体鼠标，也不会连接你的桌面。CI 结果不能替代升级后对本机运行环境的检查。
 
-## 安装与启用
+## 手动安装开发构建
 
 验证通过后安装到 `~/.local`，仅在新安装时复制配置样例（保留已有配置），并启用 systemd 用户级配置：
 
 ```bash
 cmake --install build --prefix "$HOME/.local"
-mkdir -p ~/.config/winpointer4linux
-test -e ~/.config/winpointer4linux/config.ini || install -m 600 config.example.ini ~/.config/winpointer4linux/config.ini
+config="${XDG_CONFIG_HOME:-$HOME/.config}/winpointer4linux/config.ini"
+test -e "$config" || install -Dm600 config.example.ini "$config"
 ~/.local/bin/winpointer4linux enable
 ```
 

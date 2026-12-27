@@ -3,7 +3,7 @@ indent_style = tab
 indent_size = 4
 tab_width = 4
 
-[{scripts,tests}/**.sh]
+[{install.sh,scripts/**.sh,tests/**.sh}]
 indent_style = tab
 indent_size = 4
 tab_width = 4
