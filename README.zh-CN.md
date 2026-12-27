@@ -35,6 +35,8 @@ sudo apt install --no-install-recommends git build-essential cmake ninja-build p
 
 ## 安装、更新与卸载
 
+安装前可先查看[系统变更清单（英文）](docs/system-changes.md)。其中列出了全部受管理的文件、登录服务变更和卸载后可用的只读核对命令。
+
 首次使用时，以平时登录桌面的用户运行以下命令。已有仓库可以直接进入项目目录，运行 `./install.sh install`。
 
 ```bash
@@ -177,11 +179,11 @@ epp=true
 
 升级后先运行 `~/.local/bin/winpointer4linux check`。它检查 GNOME 主版本、系统服务命令和必需的运行库，再启动临时 GNOME Shell，检查屏幕布局、监视器信号和五个 libinput 符号的实际绑定。通过后可运行 `enable` 更新记录。新主版本（如 GNOME 52）需先适配，不能用 `enable` 绕过检查。
 
-旧版 `tested-runtime` 不会自动迁移。首次安装新版后请运行一次 `enable`，否则下次登录使用原生输入。当前桌面不受影响。登录时只检查已验证的记录，不启动额外的 Shell。
+旧版 `tested-runtime` 不会自动迁移。根目录脚本安装或更新时已执行 `enable`。手动安装后需自行执行一次，否则下次登录使用原生输入。当前桌面不受影响。登录时只检查已验证的记录，不启动额外的 Shell。
 
 在预加载适配库前，`--preflight` 会检查：
 
-1. 当前 `LD_PRELOAD` 为空，且适配库路径不含空格、冒号、制表符或换行符。
+1. 当前环境未设置 `LD_PRELOAD`，且适配库路径不含空格、冒号、制表符或换行符。
 2. `config.ini` 合法。
 3. GNOME Shell、Mutter、libinput 的软件包版本，以及系统 Shell 服务模板、Ubuntu 模式配置、Shell 可执行文件、Shell/Mutter/Clutter 库、libinput 和适配库的 inode、大小、mtime 与 SHA-256 均匹配 `~/.config/winpointer4linux/tested-runtime`。
 4. 不存在残留的 `~/.config/winpointer4linux/startup-pending` 启动标记。
@@ -203,11 +205,12 @@ epp=true
 
 1. 可先尝试再次登录——残留的 `startup-pending` 标记会自动回退到原生指针行为。
 2. 也可按 `Ctrl+Alt+F3` 切换到文本终端，以自己的账号执行 `~/.local/bin/winpointer4linux disable`。
-3. 若命令行工具已损坏，直接移除本项目的单个 drop-in 文件并重载用户单元即可：
+3. 若命令行工具已损坏，先按[登录恢复指南（英文）](docs/troubleshooting.md#recovering-from-a-failed-login)确认文件内容。只将本项目的覆盖文件改名备份，再重载用户单元。若曾自定义 `XDG_CONFIG_HOME`，请使用图形会话中的相同路径。
 
    ```bash
-   rm -f ~/.config/systemd/user/org.gnome.Shell@ubuntu.service.d/90-winpointer4linux.conf
-   systemctl --user daemon-reload
+   base="${XDG_CONFIG_HOME:-$HOME/.config}"
+   unit="$base/systemd/user/org.gnome.Shell@ubuntu.service.d/90-winpointer4linux.conf"
+   mv -i -- "$unit" "$unit.disabled" && systemctl --user daemon-reload
    ```
 
 ## 开发检查
@@ -237,6 +240,8 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build
 
 ## 相关文档
 
+- [英文文档目录](docs/README.md) · [系统变更清单](docs/system-changes.md) · [排查与恢复](docs/troubleshooting.md)
+- [架构和指针运动](docs/architecture.md) · [验证指南](docs/verification.md) · [仓库协作约定](AGENTS.md)
 - [DESIGN.md](DESIGN.md) — 指针算法流程、GNOME 51 适配取舍、验证记录以及仍需在日常会话观察的项目。
 
 ## 许可与致谢

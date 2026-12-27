@@ -35,6 +35,8 @@ sudo apt install --no-install-recommends git build-essential cmake ninja-build p
 
 ## Install, Update, or Uninstall
 
+Review the [system changes and file inventory](docs/system-changes.md) for all managed paths, the login override and a read-only audit you can run after removal.
+
 Run these commands as your desktop user. If you already have a checkout, run `./install.sh install` in its root directory.
 
 ```bash
@@ -177,7 +179,7 @@ Device classification uses `udev` properties and device names, so composite devi
 
 After an upgrade, run `~/.local/bin/winpointer4linux check`. It checks package versions, the system service command, and required libraries, then starts a private Shell to check the display layout, monitor signals, and five live libinput bindings. Run `enable` to update the record after a successful check. A new major release such as GNOME 52 needs adapter support before it can be enabled.
 
-Legacy `tested-runtime` records require a fresh `enable` after installing this release. Otherwise, the next login uses native motion. The current desktop stays unchanged. Login only checks the saved record and does not launch an extra Shell.
+Legacy `tested-runtime` records require a fresh `enable` after installation. The root installer already performs this step. After a manual installation, run `enable` yourself or the next login will use native motion. The current desktop stays unchanged. Login checks the saved record without launching an extra Shell.
 
 Before preloading the adapter, `--preflight` verifies:
 
@@ -203,12 +205,7 @@ Because the adapter runs in-process with GNOME Shell, a crash in the adapter can
 
 1. Try logging in again—the lingering `startup-pending` marker automatically falls back to native motion.
 2. Or switch to a TTY (`Ctrl+Alt+F3`), sign in as your user, and run `~/.local/bin/winpointer4linux disable`.
-3. If the CLI itself is broken, remove the drop-in directly and reload systemd:
-
-   ```bash
-   rm -f ~/.config/systemd/user/org.gnome.Shell@ubuntu.service.d/90-winpointer4linux.conf
-   systemctl --user daemon-reload
-   ```
+3. If the CLI itself is broken, follow the [failed login recovery steps](docs/troubleshooting.md#recovering-from-a-failed-login) to inspect and move aside only this project's override, then reload the user manager.
 
 ## Development Checks
 
@@ -237,7 +234,10 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build
 
 ## Documentation
 
-- [DESIGN.md](DESIGN.md) *(in Chinese)* — pointer algorithm walkthrough, GNOME 51 integration trade-offs, test coverage, and remaining real-session validation items.
+- [Documentation index](docs/README.md) and [system changes](docs/system-changes.md)
+- [Troubleshooting and recovery](docs/troubleshooting.md)
+- [Architecture and pointer motion](docs/architecture.md) and [original design notes in Chinese](DESIGN.md)
+- [Verification guide](docs/verification.md) and [repository conventions](AGENTS.md)
 
 ## License and Credits
 
