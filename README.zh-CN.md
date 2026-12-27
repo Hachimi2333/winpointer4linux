@@ -59,44 +59,9 @@ cd winpointer4linux
 
 ## 开发构建与验证
 
-需要运行开发测试时，额外安装测试依赖，并在项目目录中初始化子模块。
+[开发构建步骤（英文）](docs/verification.md#build-once-for-development)列出了测试依赖、子模块初始化、CMake 构建和 CTest 命令。无需安装即可[运行隔离测试](docs/verification.md#select-checks-for-the-change)。`build/winpointer4linux check` 检查构建目录中的库，已安装的命令检查 `~/.local` 中的库。
 
-```bash
-sudo apt install --no-install-recommends libgtest-dev libsdl3-dev xwayland libglib2.0-bin x11-utils
-git submodule update --init --recursive
-```
-
-所有构建产物都放在 `build/` 下。开发构建直接使用该目录，安装构建和 ASan／UBSan 测试分别在 `build/install/` 和 `build/sanitize/` 中维护独立的 CMake 缓存。
-
-配置、构建并运行单元测试与隔离无头测试：
-
-```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX="$HOME/.local"
-cmake --build build
-ctest --test-dir build --output-on-failure
-build/winpointer4linux check
-tests/install.sh
-tests/installer.sh
-tests/startup.sh
-WPL_BASELINE=1 tests/headless.sh
-tests/headless.sh
-WPL_DELAYED_LAYOUT=1 tests/headless.sh
-```
-
-- `ctest` 运行上游引擎、指针运动与兼容性规则的单元测试。
-- `build/winpointer4linux check` 用构建目录中的库测试当前系统，无需安装。下文的已安装命令检查 `~/.local` 中的库。
-- `tests/install.sh` 在临时目录中离线验证配置解析、启用、重载失败回滚、启动前检查、禁用与卸载流程。安装和启动测试都不会重载当前桌面的 systemd 用户服务。
-- `tests/installer.sh` 使用临时主目录和本地 Git 仓库，验证根目录脚本的安装、快进更新、失败恢复和卸载流程。
-- `tests/startup.sh` 在隔离的 Ubuntu 模式无头 GNOME Shell 中验证加载与符号绑定。
-- `tests/headless.sh` 在双虚拟屏混合缩放（`125%` 和 `166.67%`）下回放合成输入，并与基线（`WPL_BASELINE=1`）对照相对位移投递。
-- `WPL_DELAYED_LAYOUT=1` 模拟检查启动状态时屏幕布局仍在切换，验证保护标记在布局恢复前保留、恢复后清除。
-
-### GitHub Actions
-
-[CI 工作流](.github/workflows/ci.yml) 在推送、拉取请求和手动运行时检查格式、Bash 语法、编译、单元测试、clang-tidy、ASan 和 UBSan。另一个任务在 Ubuntu 26.10 容器中以普通用户运行兼容性、安装、启动及输入回放测试。每周一 04:17 UTC 单独运行该任务，检查软件包更新。
-
-回放使用模拟的 USB 鼠标信息。CI 无需实体鼠标，也不会连接你的桌面。CI 结果不能替代升级后对本机运行环境的检查。
+[GitHub Actions](.github/workflows/ci.yml) 运行 C++ 检查和 Ubuntu 26.10 隔离会话测试。每周 GNOME 检查的范围和需要实体鼠标验证的场景见 [CI 验证说明](docs/verification.md#what-ci-can-establish)。
 
 ## 手动安装开发构建
 
@@ -177,72 +142,25 @@ epp=true
 
 ## GNOME 升级与恢复
 
-升级后先运行 `~/.local/bin/winpointer4linux check`。它检查 GNOME 主版本、系统服务命令和必需的运行库，再启动临时 GNOME Shell，检查屏幕布局、监视器信号和五个 libinput 符号的实际绑定。通过后可运行 `enable` 更新记录。新主版本（如 GNOME 52）需先适配，不能用 `enable` 绕过检查。
+升级 GNOME Shell、Mutter 或 libinput 后，先运行 `~/.local/bin/winpointer4linux check` 检查已安装的适配库。这一步不会修改登录设置。检查通过且希望启用适配器时，再运行 `~/.local/bin/winpointer4linux enable` 刷新验证记录，然后正常注销并重新登录。
 
-旧版 `tested-runtime` 不会自动迁移。根目录脚本安装或更新时已执行 `enable`。手动安装后需自行执行一次，否则下次登录使用原生输入。当前桌面不受影响。登录时只检查已验证的记录，不启动额外的 Shell。
+根目录脚本安装或更新项目时已执行 `enable`。验证记录缺失、格式过旧或与当前环境不符时，[登录保护机制](docs/system-changes.md#how-the-login-service-changes)会跳过适配库。新的 GNOME 主版本需要先适配。若检查失败，请参阅[升级排查指南](docs/troubleshooting.md#after-an-ubuntu-or-gnome-update)。
 
-在预加载适配库前，`--preflight` 会检查：
+适配库运行在 GNOME Shell 进程内，崩溃时可能结束会话。若无法登录桌面，可依次尝试以下步骤。
 
-1. 当前环境未设置 `LD_PRELOAD`，且适配库路径不含空格、冒号、制表符或换行符。
-2. `config.ini` 合法。
-3. GNOME Shell、Mutter、libinput 的软件包版本，以及系统 Shell 服务模板、Ubuntu 模式配置、Shell 可执行文件、Shell/Mutter/Clutter 库、libinput 和适配库的 inode、大小、mtime 与 SHA-256 均匹配 `~/.config/winpointer4linux/tested-runtime`。
-4. 不存在残留的 `~/.config/winpointer4linux/startup-pending` 启动标记。
-
-检查通过后会原子创建 `startup-pending`。Shell 初始化约 10 秒后，如果屏幕布局有效，就会清除该标记。如果当时布局不可用，后续每隔约 10 秒重试，直到布局恢复。系统升级 GNOME、Mutter 或 libinput 后，请先重跑隔离测试，确认兼容后再执行 `enable` 以更新 `tested-runtime`。
-
-```bash
-# 禁用（下次登录生效）
-~/.local/bin/winpointer4linux disable
-
-# 确认当前版本兼容后重新启用
-~/.local/bin/winpointer4linux enable
-
-# 删除程序并保留 ~/.config/winpointer4linux/config.ini
-~/.local/bin/winpointer4linux uninstall
-```
-
-适配代码与桌面位于同一进程，库崩溃可能结束会话。若登录桌面失败：
-
-1. 可先尝试再次登录——残留的 `startup-pending` 标记会自动回退到原生指针行为。
-2. 也可按 `Ctrl+Alt+F3` 切换到文本终端，以自己的账号执行 `~/.local/bin/winpointer4linux disable`。
+1. 尝试再次登录。如果上次启动留下了 `startup-pending` 标记，本次启动会使用原生指针行为。
+2. 如果仍然失败，按 `Ctrl+Alt+F3` 切换到文本终端，以自己的账号登录后执行 `~/.local/bin/winpointer4linux disable`。
 3. 若命令行工具已损坏，先按[登录恢复指南（英文）](docs/troubleshooting.md#recovering-from-a-failed-login)确认文件内容。只将本项目的覆盖文件改名备份，再重载用户单元。若曾自定义 `XDG_CONFIG_HOME`，请使用图形会话中的相同路径。
 
-   ```bash
-   base="${XDG_CONFIG_HOME:-$HOME/.config}"
-   unit="$base/systemd/user/org.gnome.Shell@ubuntu.service.d/90-winpointer4linux.conf"
-   mv -i -- "$unit" "$unit.disabled" && systemctl --user daemon-reload
-   ```
+## 参与贡献
 
-## 开发检查
-
-可通过 `sudo apt install clang-format clang-tidy clangd` 安装开发辅助工具。`clang-tidy` 与 `clangd` 共用 `build/compile_commands.json`。
-
-C++ 使用 Allman 风格，缩进与续行使用 Tab，Tab 宽度为 4 列，行宽上限为 100 列。格式化脚本使用 `clang-format`（实测 22），只处理 `src/` 和 `tests/` 下的 `.cpp` 与 `.hpp` 文件，无需先构建项目。
-
-```bash
-./scripts/format.sh          # 格式化
-./scripts/format.sh --check  # 只检查，格式不符时返回非零退出码
-```
-
-已配置的 CMake 构建目录也可用 `cmake --build build --target format` 或 `cmake --build build --target format-check`。静态分析和运行时检查可单独执行。
-
-```bash
-clang-tidy -p build src/*.cpp
-clangd --check=src/adapter.cpp --compile-commands-dir=build --tweaks=-ExpandDeducedType
-
-cmake -S . -B build/sanitize -G Ninja \
-    -DCMAKE_CXX_FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-cmake --build build/sanitize --target motion_test windows_pointer_engine_test
-ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build/sanitize --output-on-failure
-```
-
-`--tweaks=-ExpandDeducedType` 用于跳过 clangd 22 无法展开部分函数指针类型的重构自测，同时仍会检查编译参数、语法和索引。
+[贡献指南（英文）](CONTRIBUTING.md)介绍如何报告问题、遵循代码风格和提交拉取请求。验证指南还提供了[静态分析与运行时检查](docs/verification.md#static-analysis-and-sanitizers)和[输入回放](docs/verification.md#replay-input-without-physical-hardware)的具体步骤。
 
 ## 相关文档
 
 - [英文文档目录](docs/README.md) · [系统变更清单](docs/system-changes.md) · [排查与恢复](docs/troubleshooting.md)
-- [架构和指针运动](docs/architecture.md) · [验证指南](docs/verification.md) · [仓库协作约定](AGENTS.md)
-- [DESIGN.md](DESIGN.md) — 指针算法流程、GNOME 51 适配取舍、验证记录以及仍需在日常会话观察的项目。
+- [架构和指针运动](docs/architecture.md) · [验证指南](docs/verification.md) · [历史验证记录](docs/verification.md#historical-validation)
+- [编程助手协作指南](AGENTS.md)
 
 ## 许可与致谢
 

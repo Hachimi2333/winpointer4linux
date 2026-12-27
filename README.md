@@ -59,44 +59,9 @@ Installation and updates validate your configuration and probe GNOME compatibili
 
 ## Development Build and Verification
 
-To run the development tests, install the additional test dependencies and initialize submodules in the checkout.
+Follow the [development build instructions](docs/verification.md#build-once-for-development) for test dependencies, submodules, CMake and CTest. You can [test the adapter in isolation](docs/verification.md#select-checks-for-the-change) without installing it. The command `build/winpointer4linux check` probes the build-tree library. The installed command checks the copy under `~/.local`.
 
-```bash
-sudo apt install --no-install-recommends libgtest-dev libsdl3-dev xwayland libglib2.0-bin x11-utils
-git submodule update --init --recursive
-```
-
-All build outputs live under `build/`. The development build uses that directory directly. The installer and sanitizer builds keep separate CMake caches in `build/install/` and `build/sanitize/`.
-
-Configure, build, and run unit and isolated headless integration tests:
-
-```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX="$HOME/.local"
-cmake --build build
-ctest --test-dir build --output-on-failure
-build/winpointer4linux check
-tests/install.sh
-tests/installer.sh
-tests/startup.sh
-WPL_BASELINE=1 tests/headless.sh
-tests/headless.sh
-WPL_DELAYED_LAYOUT=1 tests/headless.sh
-```
-
-- `ctest` runs the upstream engine, pointer motion, and compatibility policy tests.
-- `build/winpointer4linux check` tests the library in the build tree before installation. The installed command tests the copy under `~/.local`.
-- `tests/install.sh` checks configuration parsing, enable, rollback on reload failure, preflight guards, disable, and uninstall in a temporary home. Both installation and startup tests run without reloading the desktop user's systemd manager.
-- `tests/installer.sh` uses a temporary home and a local Git remote to exercise installation, fast-forward updates, failure recovery, and removal through the root script.
-- `tests/startup.sh` launches an isolated Ubuntu-mode headless GNOME Shell and checks symbol bindings.
-- `tests/headless.sh` replays synthetic reports across two virtual monitors with mixed scaling (`125%` and `166.67%`) and compares relative motion delivery against the baseline run (`WPL_BASELINE=1`).
-- `WPL_DELAYED_LAYOUT=1` keeps a monitor change in progress during the startup check and verifies that the marker survives until the layout recovers.
-
-### GitHub Actions
-
-The [CI workflow](.github/workflows/ci.yml) checks formatting, Bash syntax, compilation, unit tests, clang-tidy, ASan, and UBSan on pushes, pull requests, and manual runs. A second job runs the compatibility, installation, startup, and replay tests as an unprivileged user in an Ubuntu 26.10 container. That job also runs on Mondays at 04:17 UTC to catch package changes.
-
-Replay uses synthetic USB mouse metadata. CI needs no physical mouse or connection to your desktop. Recheck the local installation after an upgrade.
+[GitHub Actions](.github/workflows/ci.yml) runs the C++ checks and an isolated Ubuntu 26.10 session. See [CI coverage and limitations](docs/verification.md#what-ci-can-establish) for the weekly GNOME checks and physical-device testing.
 
 ## Manual Installation of a Development Build
 
@@ -177,67 +142,27 @@ Device classification uses `udev` properties and device names, so composite devi
 
 ## GNOME upgrades and recovery
 
-After an upgrade, run `~/.local/bin/winpointer4linux check`. It checks package versions, the system service command, and required libraries, then starts a private Shell to check the display layout, monitor signals, and five live libinput bindings. Run `enable` to update the record after a successful check. A new major release such as GNOME 52 needs adapter support before it can be enabled.
+After a GNOME Shell, Mutter or libinput upgrade, run `~/.local/bin/winpointer4linux check` to test the installed adapter without changing login settings. If it passes and you want the adapter enabled, run `~/.local/bin/winpointer4linux enable` to refresh the validation record. Log out and back in normally.
 
-Legacy `tested-runtime` records require a fresh `enable` after installation. The root installer already performs this step. After a manual installation, run `enable` yourself or the next login will use native motion. The current desktop stays unchanged. Login checks the saved record without launching an extra Shell.
+The installer already runs `enable` when you install or update the project. A missing, outdated or mismatched record causes the [login guard](docs/system-changes.md#how-the-login-service-changes) to skip the adapter. A new GNOME major version needs explicit support. See [upgrade troubleshooting](docs/troubleshooting.md#after-an-ubuntu-or-gnome-update) if the check fails.
 
-Before preloading the adapter, `--preflight` verifies:
+The adapter runs inside GNOME Shell, so a crash can end your session. If login fails, try these steps in order.
 
-1. `LD_PRELOAD` is currently unset and the library path contains no spaces, colons, tabs, or newlines.
-2. `config.ini` is valid.
-3. Shell, Mutter, and libinput package versions match `~/.config/winpointer4linux/tested-runtime`, as do the inode, size, mtime, and SHA-256 of the system Shell service template, Ubuntu mode configuration, Shell executable, Shell/Mutter/Clutter libraries, libinput, and adapter.
-4. No stale `~/.config/winpointer4linux/startup-pending` marker exists.
-
-When the check succeeds, `startup-pending` is created atomically. About 10 seconds after initialization, the adapter removes it if the display snapshot is valid. If the layout is unavailable, the adapter checks again every 10 seconds until it recovers. After system updates to GNOME, Mutter, or libinput, re-run the isolated tests before running `enable` again to refresh `tested-runtime`.
-
-```bash
-# Disable for the next login
-~/.local/bin/winpointer4linux disable
-
-# Re-enable after verifying compatibility with the current runtime
-~/.local/bin/winpointer4linux enable
-
-# Remove installed binaries while keeping ~/.config/winpointer4linux/config.ini
-~/.local/bin/winpointer4linux uninstall
-```
-
-Because the adapter runs in-process with GNOME Shell, a crash in the adapter can terminate the session. If login fails:
-
-1. Try logging in again—the lingering `startup-pending` marker automatically falls back to native motion.
-2. Or switch to a TTY (`Ctrl+Alt+F3`), sign in as your user, and run `~/.local/bin/winpointer4linux disable`.
+1. Try logging in again. A leftover `startup-pending` marker makes the next launch use native motion.
+2. If needed, switch to a TTY (`Ctrl+Alt+F3`), sign in as your user, and run `~/.local/bin/winpointer4linux disable`.
 3. If the CLI itself is broken, follow the [failed login recovery steps](docs/troubleshooting.md#recovering-from-a-failed-login) to inspect and move aside only this project's override, then reload the user manager.
 
-## Development Checks
+## Contributing
 
-Install optional tooling with `sudo apt install clang-format clang-tidy clangd`. Both `clang-tidy` and `clangd` consume `build/compile_commands.json`.
-
-C++ uses Allman braces, four-column tabs for indentation and continuation lines, and a 100-column limit. The formatter runs `clang-format` (tested with 22) on `.cpp` and `.hpp` files under `src/` and `tests/` only. It works without a configured build directory.
-
-```bash
-./scripts/format.sh          # Format in place
-./scripts/format.sh --check  # Check only and exit nonzero on differences
-```
-
-With a configured build tree, use `cmake --build build --target format` or `cmake --build build --target format-check`. Run static analysis and sanitizer checks separately.
-
-```bash
-clang-tidy -p build src/*.cpp
-clangd --check=src/adapter.cpp --compile-commands-dir=build --tweaks=-ExpandDeducedType
-
-cmake -S . -B build/sanitize -G Ninja \
-    -DCMAKE_CXX_FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-cmake --build build/sanitize --target motion_test windows_pointer_engine_test
-ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build/sanitize --output-on-failure
-```
-
-`--tweaks=-ExpandDeducedType` skips a clangd 22 refactoring self-test that cannot expand certain function pointer types while still verifying flags, syntax, and indexing.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports, coding style and pull requests. The verification guide covers [static analysis and sanitizers](docs/verification.md#static-analysis-and-sanitizers) and [input replay](docs/verification.md#replay-input-without-physical-hardware).
 
 ## Documentation
 
 - [Documentation index](docs/README.md) and [system changes](docs/system-changes.md)
 - [Troubleshooting and recovery](docs/troubleshooting.md)
-- [Architecture and pointer motion](docs/architecture.md) and [original design notes in Chinese](DESIGN.md)
-- [Verification guide](docs/verification.md) and [repository conventions](AGENTS.md)
+- [Architecture and pointer motion](docs/architecture.md)
+- [Verification guide](docs/verification.md) and [historical validation](docs/verification.md#historical-validation)
+- [Instructions for coding agents](AGENTS.md)
 
 ## License and Credits
 

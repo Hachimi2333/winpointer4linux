@@ -24,10 +24,17 @@ The last two columns assume the command succeeds. The CLI refuses to overwrite o
 ## How the login service changes
 
 1. `enable` validates the installed command, configuration, library path and GNOME runtime. It runs a private compatibility probe before creating the override. The CLI calls `systemctl --user daemon-reload` to reread user units. It leaves the active Shell running.
-2. The drop-in resets `ExecStart` for the **Ubuntu instance only**. A short shell wrapper runs the installed CLI with `--preflight`, then executes `/usr/bin/gnome-shell --mode=ubuntu`. If preflight fails or the CLI is missing, the wrapper skips loading the adapter.
+2. The drop-in resets `ExecStart` for the **Ubuntu instance only**. A short shell wrapper runs the installed CLI with `--preflight`, then executes `/usr/bin/gnome-shell --mode=ubuntu`. If the CLI is missing or a check fails, the wrapper skips loading the adapter.
 3. On success, the wrapper sets `LD_PRELOAD` to the installed adapter and `WINPOINTER4LINUX_SESSION=1` for that launch. The adapter clears both variables in its constructor. The program does not export them through login profiles or the user manager.
 4. The adapter checks for a valid display layout about 10 seconds after initialization. If the layout is unavailable, it retries about every 10 seconds. A leftover marker blocks preloading on a later launch. Use `status` for inspection. Running `--preflight` by hand can itself create the marker.
 5. `disable` removes the managed override and both state files, then reloads the user manager. `uninstall` performs that sequence before removing the four program files. If the reload fails, the state files may already be gone while the binaries remain. See [recovery](troubleshooting.md).
+
+Preflight checks the following conditions without starting another Shell.
+
+- `LD_PRELOAD` is unset and the library path contains no spaces, colons, tabs or newlines.
+- The [runtime record](#what-the-application-reads) exists, uses the current format and matches the running system's packages and files.
+- The user configuration is valid, or absent so that defaults apply.
+- The CLI can create the startup marker exclusively. A marker left by a previous launch blocks this one from preloading the library.
 
 The project adds no separate daemon, system-wide service, login session, udev rule or kernel module. It does not edit `/etc/ld.so.preload`, shell profiles, GNOME mouse preferences, hardware DPI or system libraries. The adaptation runs inside GNOME Shell, so a failure in the library can affect the entire session.
 
@@ -50,7 +57,7 @@ The installer does not run a package manager. Dependencies you install separatel
 ## What the application reads
 
 - `dpkg-query` checks the installed versions and states of `gnome-shell:amd64`, `libmutter-51-0:amd64` and `libinput10:amd64`.
-- The v2 runtime record contains those package entries and each checked file's path, inode, size, modification time and SHA-256 digest. The checked files are the adapter library plus these seven system files, which the application opens for reading.
+- The v2 runtime record contains those package entries and each checked file's path, inode, size, modification time and SHA-256 digest. This comparison detects changes since activation. It does not authenticate the files. The checked files are the adapter library plus these seven system files, which the application opens for reading.
 
 ```text
 /usr/lib/systemd/user/org.gnome.Shell@.service
