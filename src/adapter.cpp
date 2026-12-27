@@ -155,14 +155,16 @@ gboolean initialize(void*) noexcept
 		state->config = Config::load();
 		for (const char* name : {"monitors-changing", "monitors-changed"})
 		{
-			GSignalQuery signal{};
 			if (const auto id = g_signal_lookup(name, G_OBJECT_TYPE(manager)))
-				g_signal_query(id, &signal);
-			if (!signal.signal_id || signal.n_params != 0 || signal.return_type != G_TYPE_NONE)
 			{
-				g_warning("WinPointer4Linux: incompatible GNOME signal %s", name);
-				return G_SOURCE_REMOVE;
+				GSignalQuery signal;
+				g_signal_query(id, &signal);
+				if (signal.signal_id == id && signal.n_params == 0 &&
+					signal.return_type == G_TYPE_NONE)
+					continue;
 			}
+			g_warning("WinPointer4Linux: incompatible GNOME signal %s", name);
+			return G_SOURCE_REMOVE;
 		}
 		g_signal_connect(manager, "monitors-changing", G_CALLBACK(invalidate), state.get());
 		g_signal_connect_after(manager, "monitors-changed", G_CALLBACK(refresh), state.get());
