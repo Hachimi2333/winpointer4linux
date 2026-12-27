@@ -7,25 +7,28 @@ trap 'rm -rf "$dir"' EXIT
 unset XDG_SESSION_ID DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS DBUS_STARTER_ADDRESS LD_PRELOAD
 export HOME="$dir" XDG_RUNTIME_DIR="$dir" XDG_CONFIG_HOME="$dir/.config" XDG_CACHE_HOME="$dir/.cache" XDG_DATA_HOME="$dir/.local/share"
 export GSETTINGS_BACKEND=memory GIO_USE_VFS=local NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1
-timeout -k 3 32 dbus-run-session --dbus-daemon="$(command -v dbus-daemon)" --config-file="$PWD/tests/session.conf" -- bash -eu -c '
+timeout -k 3 45 dbus-run-session --dbus-daemon="$(command -v dbus-daemon)" --config-file="$PWD/tests/session.conf" -- bash -eu -c '
 	preload="$PWD/build/libheadless-fixture.so"
 	if [ -z "${WPL_BASELINE:-}" ]; then
 		preload="$1:$preload"
 		ready="WinPointer4Linux: ready (2 displays"
 		replay="WPL replay passed"
 	else
-		ready="GNOME Shell started"
+		ready="Added virtual monitor Meta-1"
 		replay="WPL baseline position ready"
 	fi
 	WPL_HEADLESS_TEST=1 WINPOINTER4LINUX_SESSION=1 LD_PRELOAD="$preload" gnome-shell --headless --wayland --virtual-monitor 1920x1080 --virtual-monitor 2560x1440 >"$HOME/shell.log" 2>&1 &
 	shell=$!
 	trap "kill $shell 2>/dev/null || true; wait $shell || true; cat $HOME/shell.log" EXIT
+	shell_ready() {
+		grep -q "GNOME Shell started" "$HOME/shell.log" && grep -q "$ready" "$HOME/shell.log"
+	}
 	for i in {1..50}; do
 		kill -0 "$shell"
-		if grep -q "$ready" "$HOME/shell.log"; then break; fi
+		if shell_ready; then break; fi
 		sleep .2
 	done
-	grep -q "$ready" "$HOME/shell.log"
+	shell_ready
 	marker=""
 	if [ -n "${WPL_DELAYED_LAYOUT:-}" ] && [ -z "${WPL_BASELINE:-}" ]; then
 		marker="$XDG_CONFIG_HOME/winpointer4linux/startup-pending"
@@ -42,12 +45,15 @@ timeout -k 3 32 dbus-run-session --dbus-daemon="$(command -v dbus-daemon)" --con
 	gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState
 	"$PWD/tests/mixed.sh"
 	touch "$HOME/start-replay"
-	for i in {1..50}; do
+	for i in {1..100}; do
 		kill -0 "$shell"
 		if [ "$(grep -c "$replay" "$HOME/shell.log")" = 2 ]; then break; fi
 		sleep .1
 	done
-	test "$(grep -c "$replay" "$HOME/shell.log")" = 2
+	test "$(grep -c "$replay" "$HOME/shell.log")" = 2 || {
+		echo "Expected exactly one input-thread replay per display" >&2
+		exit 1
+	}
 	sleep 1
 	"$PWD/tests/relative.sh"
 	if [ -n "$marker" ]; then

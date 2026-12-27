@@ -28,6 +28,8 @@ winpointer4linux::RawCounts raw{};
 void* seat{};
 void* source{};
 std::atomic<int> phase{};
+constexpr int firstX = 500;
+constexpr int secondX = 2300;
 int sentinel;
 libinput_event_type kind = LIBINPUT_EVENT_POINTER_MOTION;
 const char* mouseName = "test physical mouse";
@@ -96,8 +98,14 @@ static gboolean replay(GSignalInvocationHint*, guint, const GValue* values, gpoi
 
 	auto* pos = static_cast<Point*>(g_value_get_boxed(&values[1]));
 	const auto step = phase.load();
-	if (!pos || (step != 1 && step != 3) || pos->x != (step == 1 ? 500 : 2300))
+	if (!pos || (step != 1 && step != 3))
 		return true;
+	const auto target = step == 1 ? firstX : secondX;
+	if (pos->x != target)
+	{
+		g_message("WPL waiting for x=%d, got %.3f,%.3f", target, pos->x, pos->y);
+		return true;
+	}
 	if (gettid() == getpid())
 		g_error("Expected a separate input thread");
 	if (getenv("WPL_BASELINE"))
@@ -229,7 +237,8 @@ static gboolean relativeTick()
 
 static gboolean tick(void*)
 {
-	if (phase == 0)
+	auto step = phase.load();
+	if (step == 0)
 	{
 		// Hold the isolated Shell between the two monitor signals across the startup check.
 		if (unlink((std::string(g_get_home_dir()) + "/begin-change").c_str()) == 0)
@@ -247,17 +256,20 @@ static gboolean tick(void*)
 			g_signal_lookup("pointer-position-changed-in-impl", g_type_from_name("MetaSeatImpl"));
 		if (!id || !source)
 			g_error("No seat signal/source");
-		g_signal_add_emission_hook(id, 0, replay, nullptr, nullptr);
-		phase = 1;
-		clutter_seat_warp_pointer(seat, 500, 500);
+		if (!g_signal_add_emission_hook(id, 0, replay, nullptr, nullptr))
+			g_error("Cannot observe pointer positions on the input thread");
 	}
-	else if (phase == 2)
-	{
-		phase = 3;
-		clutter_seat_warp_pointer(seat, 2300, 500);
-	}
-	else if (phase == 4)
+	if (step == 4)
 		return relativeTick();
+	// A layout change can supersede an asynchronous warp. Only the input thread
+	// acknowledges a matching position and advances to the next display.
+	if (step == 0 || step == 2)
+	{
+		++step;
+		phase.store(step);
+		g_message("WPL positioning pointer on display %d", (step + 1) / 2);
+	}
+	clutter_seat_warp_pointer(seat, step == 1 ? firstX : secondX, 500);
 	return true;
 }
 
