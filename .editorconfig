@@ -1,0 +1,17 @@
+[/CMakeLists.txt]
+indent_style = tab
+indent_size = 4
+tab_width = 4
+
+[{scripts,tests}/**.sh]
+indent_style = tab
+indent_size = 4
+tab_width = 4
+
+[{src,tests}/**.{cpp,hpp}]
+indent_style = tab
+indent_size = 4
+tab_width = 4
+max_line_length = 100
+end_of_line = lf
+insert_final_newline = true

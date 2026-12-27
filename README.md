@@ -21,7 +21,8 @@ By default, pointer speed is `10/20`, Enhance Pointer Precision (EPP) is enabled
 ## Prerequisites
 
 - **Build:** C++23 compiler (tested with GCC 15.3), CMake ≥ 3.25, Ninja, `pkg-config`, `libinput`, `libudev`, GLib/GObject, and GoogleTest.
-- **Isolated tests (optional):** GNOME Shell 51, Xwayland, SDL3 development files, `dbus-run-session`, `gdbus`, and `xdpyinfo`.
+- **Compatibility check and activation:** Ubuntu amd64, GNOME Shell and Mutter 51.x, libinput.so.10, `dpkg-query`, Bash, `dbus-run-session`, and a working headless GNOME Shell.
+- **Full input replay (optional):** Xwayland, SDL3 development files, `gdbus`, and `xdpyinfo`.
 - **Developer checks (optional):** `clang-format`, `clang-tidy`, and `clangd`.
 
 On Ubuntu:
@@ -54,16 +55,26 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX="$HOME/.local"
 cmake --build build
 ctest --test-dir build --output-on-failure
+build/winpointer4linux check
 tests/install.sh
 tests/startup.sh
 WPL_BASELINE=1 tests/headless.sh
 tests/headless.sh
+WPL_DELAYED_LAYOUT=1 tests/headless.sh
 ```
 
-- `ctest` runs the upstream engine tests and this project's `motion_test` suite.
-- `tests/install.sh` tests enable, preflight guards, disable, and uninstall in a temporary `HOME`.
+- `ctest` runs the upstream engine, pointer motion, and compatibility policy tests.
+- `build/winpointer4linux check` tests the library in the build tree before installation. The installed command tests the copy under `~/.local`.
+- `tests/install.sh` checks configuration parsing, enable, rollback on reload failure, preflight guards, disable, and uninstall in a temporary home. Both installation and startup tests run without reloading the desktop user's systemd manager.
 - `tests/startup.sh` launches an isolated Ubuntu-mode headless GNOME Shell and checks symbol bindings.
 - `tests/headless.sh` replays synthetic reports across two virtual monitors with mixed scaling (`125%` and `166.67%`) and compares relative motion delivery against the baseline run (`WPL_BASELINE=1`).
+- `WPL_DELAYED_LAYOUT=1` keeps a monitor change in progress during the startup check and verifies that the marker survives until the layout recovers.
+
+### GitHub Actions
+
+The [CI workflow](.github/workflows/ci.yml) checks formatting, Bash syntax, compilation, unit tests, clang-tidy, ASan, and UBSan on pushes, pull requests, and manual runs. A second job runs the compatibility, installation, startup, and replay tests as an unprivileged user in an Ubuntu 26.10 container. That job also runs on Mondays at 04:17 UTC to catch package changes.
+
+Replay uses synthetic USB mouse metadata. CI needs no physical mouse or connection to your desktop. Recheck the local installation after an upgrade.
 
 ## Installation
 
@@ -82,6 +93,7 @@ test -e ~/.config/winpointer4linux/config.ini || install -m 600 config.example.i
 
 ```bash
 ~/.local/bin/winpointer4linux status
+~/.local/bin/winpointer4linux check
 ~/.local/bin/winpointer4linux devices
 ~/.local/bin/winpointer4linux config
 ~/.local/bin/winpointer4linux doctor
@@ -90,12 +102,13 @@ test -e ~/.config/winpointer4linux/config.ini || install -m 600 config.example.i
 | Command | Description |
 | --- | --- |
 | `status` | Shows whether the Ubuntu login drop-in is configured, whether the adapter is mapped into the running Shell, and any pending/mismatch warnings. |
+| `check` | Tests the installed library in a temporary home with a private D-Bus session and virtual display. Exits nonzero on failure and leaves login settings, the startup marker, and the runtime record untouched. |
 | `devices` | Lists detected mouse/touchpad input nodes and whether each resolves to `Windows` or `Native` under the current config. |
 | `config` | Prints the active config file path, speed, EPP state, and DPI mode. |
-| `doctor` | Prints `config`, `status`, `devices`, and the current runtime library fingerprints. |
-| `enable` | Validates config and runtime files, writes `tested-runtime`, installs the systemd drop-in, and reloads `systemd --user`. |
+| `doctor` | Prints configuration, loading status, package versions, runtime fingerprints, and device classifications. |
+| `enable` | Validates configuration and runs the isolated compatibility check. Updates `tested-runtime` and clears any previous startup marker only after both the check and systemd reload succeed. |
 | `disable` | Removes the drop-in, `tested-runtime`, and `startup-pending`, then reloads `systemd --user`. |
-| `uninstall` | Runs `disable` and removes the installed binary, shared library, and upstream license copy while keeping `~/.config/winpointer4linux/config.ini`. |
+| `uninstall` | Runs `disable` and removes the installed binary, check script, shared library, and upstream license copy while keeping `~/.config/winpointer4linux/config.ini`. |
 
 Useful status checks:
 
@@ -140,16 +153,20 @@ Device classification uses `udev` properties and device names, so composite devi
 - Device names containing `touchpad`, `trackpad`, `keyboard`, `virtual`, `tablet`, or `trackpoint` (case-insensitive) are excluded by default.
 - The ATK RS7 Air (`373b:1220`) exposes a mouse interface sharing its keyboard ID, so it defaults to the native path; override with `include=373b:1220;` if desired.
 
-## Recovery and Uninstall
+## GNOME upgrades and recovery
+
+After an upgrade, run `~/.local/bin/winpointer4linux check`. It checks package versions, the system service command, and required libraries, then starts a private Shell to check the display layout, monitor signals, and five live libinput bindings. Run `enable` to update the record after a successful check. A new major release such as GNOME 52 needs adapter support before it can be enabled.
+
+Legacy `tested-runtime` records require a fresh `enable` after installing this release. Otherwise, the next login uses native motion. The current desktop stays unchanged. Login only checks the saved record and does not launch an extra Shell.
 
 Before preloading the adapter, `--preflight` verifies:
 
 1. `LD_PRELOAD` is currently unset and the library path contains no spaces, colons, tabs, or newlines.
 2. `config.ini` is valid.
-3. File identifiers (`inode`, size, and mtime) for `/usr/bin/gnome-shell`, `libshell-51.so`, `libmutter-51.so.0`, `libmutter-clutter-51.so.0`, `libinput.so.10`, and `libwinpointer4linux-gnome.so` match `~/.config/winpointer4linux/tested-runtime`.
+3. Shell, Mutter, and libinput package versions match `~/.config/winpointer4linux/tested-runtime`, as do the inode, size, mtime, and SHA-256 of the system Shell service template, Ubuntu mode configuration, Shell executable, Shell/Mutter/Clutter libraries, libinput, and adapter.
 4. No stale `~/.config/winpointer4linux/startup-pending` marker exists.
 
-When the check succeeds, `startup-pending` is created atomically and removed only after GNOME Shell has stayed up for about 10 seconds with a valid display snapshot. After system updates to GNOME, Mutter, or libinput, re-run the isolated tests before running `enable` again to refresh `tested-runtime`.
+When the check succeeds, `startup-pending` is created atomically. About 10 seconds after initialization, the adapter removes it if the display snapshot is valid. If the layout is unavailable, the adapter checks again every 10 seconds until it recovers. After system updates to GNOME, Mutter, or libinput, re-run the isolated tests before running `enable` again to refresh `tested-runtime`.
 
 ```bash
 # Disable for the next login
@@ -177,8 +194,16 @@ Because the adapter runs in-process with GNOME Shell, a crash in the adapter can
 
 Install optional tooling with `sudo apt install clang-format clang-tidy clangd`. Both `clang-tidy` and `clangd` consume `build/compile_commands.json`.
 
+C++ uses Allman braces, four-column tabs for indentation and continuation lines, and a 100-column limit. The formatter runs `clang-format` (tested with 22) on `.cpp` and `.hpp` files under `src/` and `tests/` only. It works without a configured build directory.
+
 ```bash
-clang-format --dry-run -Werror src/*.cpp src/*.hpp tests/*.cpp
+./scripts/format.sh          # Format in place
+./scripts/format.sh --check  # Check only and exit nonzero on differences
+```
+
+With a configured build tree, use `cmake --build build --target format` or `cmake --build build --target format-check`. Run static analysis and sanitizer checks separately.
+
+```bash
 clang-tidy -p build src/*.cpp
 clangd --check=src/adapter.cpp --compile-commands-dir=build --tweaks=-ExpandDeducedType
 

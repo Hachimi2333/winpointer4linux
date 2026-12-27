@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Check updated Ubuntu packages even when the source hasn't changed.
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: C++ checks
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CXX: g++-15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++-15 cmake ninja-build pkg-config libinput-dev libudev-dev libglib2.0-dev \
+            libgtest-dev libsdl3-dev clang-format-22 clang-tidy-22
+      - name: Check formatting and Bash syntax
+        run: |
+          PATH="/usr/lib/llvm-22/bin:$PATH" ./scripts/format.sh --check
+          for script in scripts/*.sh tests/*.sh; do bash -n "$script"; done
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build build --parallel 2
+          ctest --test-dir build --no-tests=error --output-on-failure
+      - name: Run static analysis
+        run: clang-tidy-22 -p build --warnings-as-errors='*' src/*.cpp
+      - name: Test with AddressSanitizer and UndefinedBehaviorSanitizer
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          cmake -S . -B build-sanitize -G Ninja \
+            -DCMAKE_CXX_FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
+          cmake --build build-sanitize --parallel 2 --target motion_test windows_pointer_engine_test
+          ctest --test-dir build-sanitize --no-tests=error --output-on-failure
+
+  gnome:
+    name: GNOME 51 on Ubuntu 26.10
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:26.10
+      options: --shm-size=512m
+    env:
+      LC_ALL: C.UTF-8
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install GNOME and build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential cmake ninja-build pkg-config libgtest-dev \
+            libinput-dev libudev-dev libglib2.0-dev libglib2.0-bin libsdl3-dev \
+            gnome-shell gnome-session-bin yaru-theme-gnome-shell dbus systemd \
+            xwayland x11-utils x11-xkb-utils libgl1-mesa-dri libegl-mesa0 libglx-mesa0 \
+            fonts-dejavu-core
+          install -d -m 1777 /tmp/.X11-unix
+          install -d /run/dbus
+          dbus-uuidgen --ensure
+          if [[ ! -S /run/dbus/system_bus_socket ]]; then
+            dbus-daemon --system --fork
+          fi
+          useradd --create-home wpltest
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build and test as an unprivileged user
+        run: |
+          chown -R wpltest:wpltest "$GITHUB_WORKSPACE"
+          runuser -u wpltest -- bash -eux -o pipefail <<'TESTS'
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build --parallel 2
+          build/winpointer4linux check
+          tests/install.sh
+          tests/startup.sh
+          WPL_BASELINE=1 tests/headless.sh
+          tests/headless.sh
+          WPL_DELAYED_LAYOUT=1 tests/headless.sh
+          TESTS

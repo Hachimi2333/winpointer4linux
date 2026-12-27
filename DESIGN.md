@@ -17,17 +17,30 @@
 
 [设备过滤](src/config.cpp)读取设备分类和总线信息，不读取其他应用的输入。测试库仅在隔离环境模拟 libinput 事件，不随程序安装。定制 Mutter 仍是备选技术路线，本项目没有安装这类补丁。
 
-## 本机验证范围
+## GNOME 升级兼容性检查
+
+[兼容性模块](src/compatibility.cpp)要求 GNOME Shell 和 Mutter 均为 51.x，并核对 amd64 软件包的安装状态及系统服务模板中的启动命令。升级后即使旧版共享库仍在，也不能仅凭它们继续启用。运行时记录包含软件包版本，以及 Shell 服务模板、Ubuntu 模式配置、Shell 可执行文件、Shell、Mutter、Clutter、libinput 和适配库的文件信息与 SHA-256。
+
+`check` 和 `enable` 都会调用[隔离检查脚本](scripts/check-gnome.sh)，用临时主目录、私有 D-Bus 和虚拟显示器启动 Ubuntu 模式的 Shell。适配库先检查所需符号、两个显示器信号的参数与返回类型，再读取屏幕布局。脚本通过动态链接器的绑定日志确认加速位移和销毁事件经过适配库，未加速位移仍由 libinput 提供。检查前后的运行时记录必须一致。符号绑定只能确认解析到了哪个实现，无法保证所有函数签名和输入事件顺序都保持兼容。
+
+`check` 不写入验证记录。只有 `enable` 在隔离检查和 systemd 重载均成功后才写入 v2 记录。登录时 `--preflight` 只核对记录和启动条件，旧格式、记录缺失或内容变化都会让本次启动跳过预加载。`status` 与 `doctor` 可用于定位版本或文件变化。
+
+[GitHub Actions](.github/workflows/ci.yml) 使用 Ubuntu 26.10 的 GNOME 软件包，在无实体鼠标的环境中回放合成输入。每周的兼容性任务也会运行这组测试。
+
+## 本机验证记录
+
+以下结果来自引入 v2 兼容性检查前的版本。新增检查的运行结果请查看对应提交的 GitHub Actions 日志。
 
 环境为 Ubuntu 26.10、GNOME Shell / Mutter 51.0、Wayland、libinput 1.31.3，实际使用的编译器为 GCC 15.3。当前用户的登录服务是 `org.gnome.Shell@ubuntu.service`。
 
 | 检查 | 结果和边界 |
 |---|---|
-| CTest | 上游 18 项和本项目 8 项通过。普通构建及 AddressSanitizer、UndefinedBehaviorSanitizer 构建均通过。覆盖速度档位、开关、分段、余量、设备例外和跨屏几何。 |
+| CTest | 上游 18 项和本项目 10 项通过。普通构建及 AddressSanitizer、UndefinedBehaviorSanitizer 构建均通过。覆盖速度档位、开关、分段、原生回退时的余量、设备例外和跨屏几何。 |
 | 启动与符号绑定 | [Ubuntu 模式隔离启动](tests/startup.sh) 在独立 D-Bus 和虚拟显示器中加载正式库。Mutter 的加速读取和事件销毁绑定到适配库，两个未加速读取仍绑定到系统 libinput。 |
 | 混合缩放 | [隔离测试](tests/headless.sh) 在真实 GNOME 输入线程中，用测试库模拟两块屏幕上的 8,192 份 libinput 报告。125% 和 166.67% 下逐次对照上游结果，复用事件地址和模拟设备移除均通过。 |
 | 应用相对输入 | 在不加载和加载适配库的两个隔离会话中，SDL3 Wayland 与 XWayland 客户端均收到相同测试位移。覆盖桌面位移为零、未加速位移非零的合成事件。Wayland 测试使用双屏，XWayland 测试切到单屏。客户端退出时两组均出现相同的 GObject 警告，隔离总线也没有日历等桌面服务。 |
-| 安装与恢复 | 临时目录验证版本不匹配、启动标记残留、配置无效、禁用及卸载。正式用户服务配置通过 systemd 校验，保留当前正在运行的 Shell。 |
+| 安装与恢复 | 临时目录验证版本不匹配、启动标记残留、无效配置、重载失败、禁用及卸载。测试使用独立的运行目录和离线的 systemd 校验，不重载桌面用户的服务。 |
+| 延迟恢复屏幕布局 | `WPL_DELAYED_LAYOUT=1 tests/headless.sh` 在隔离会话发送 `monitors-changing`，等待 12 秒再切换到混合缩放布局。首次检查时保护标记仍在，布局恢复后的下一次检查将其清除。 |
 
 ## 仍需在日常会话观察
 

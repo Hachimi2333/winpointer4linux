@@ -12,13 +12,13 @@ serial=$(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-pat
 gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 "[(0,0,1.0,0,true,[('Meta-1','2560x1440@60.000',{})])]" "{}"
 sleep 1
 if test -s "$base.x11"; then
-    export DISPLAY=$(cat "$base.x11")
-    export XAUTHORITY=$(cat "$base.xauth")
-    test "${XAUTHORITY#"$XDG_RUNTIME_DIR/"}" != "$XAUTHORITY"
-    xdpyinfo >/dev/null
-    sleep .5
-    SDL_VIDEO_DRIVER=x11 build/relative-test
+	export DISPLAY=$(cat "$base.x11")
+	export XAUTHORITY=$(cat "$base.xauth")
+	test "${XAUTHORITY#"$XDG_RUNTIME_DIR/"}" != "$XAUTHORITY"
+	xdpyinfo >/dev/null
+	sleep .5
+	SDL_VIDEO_DRIVER=x11 build/relative-test
 else
-    echo "No isolated XWayland display" >&2
-    exit 1
+	echo "No isolated XWayland display" >&2
+	exit 1
 fi

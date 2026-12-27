@@ -21,7 +21,8 @@
 ## 环境要求
 
 - **构建：** C++23 编译器（实测 GCC 15.3）、CMake ≥ 3.25、Ninja、`pkg-config`、`libinput`、`libudev`、GLib/GObject 和 GoogleTest。
-- **隔离测试（可选）：** GNOME Shell 51、Xwayland、SDL3 开发文件、`dbus-run-session`、`gdbus` 和 `xdpyinfo`。
+- **兼容性检查与启用：** Ubuntu amd64、GNOME Shell 与 Mutter 51.x、libinput.so.10、`dpkg-query`、Bash、`dbus-run-session` 和可运行的无头 GNOME Shell。
+- **完整输入回放（可选）：** Xwayland、SDL3 开发文件、`gdbus` 和 `xdpyinfo`。
 - **开发检查（可选）：** `clang-format`、`clang-tidy` 和 `clangd`。
 
 在 Ubuntu 上安装依赖：
@@ -54,16 +55,26 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX="$HOME/.local"
 cmake --build build
 ctest --test-dir build --output-on-failure
+build/winpointer4linux check
 tests/install.sh
 tests/startup.sh
 WPL_BASELINE=1 tests/headless.sh
 tests/headless.sh
+WPL_DELAYED_LAYOUT=1 tests/headless.sh
 ```
 
-- `ctest` 运行上游引擎测试和本项目的 `motion_test` 单元测试。
-- `tests/install.sh` 在临时 `HOME` 中验证启用、启动前检查、禁用与卸载流程。
+- `ctest` 运行上游引擎、指针运动与兼容性规则的单元测试。
+- `build/winpointer4linux check` 用构建目录中的库测试当前系统，无需安装。下文的已安装命令检查 `~/.local` 中的库。
+- `tests/install.sh` 在临时目录中离线验证配置解析、启用、重载失败回滚、启动前检查、禁用与卸载流程。安装和启动测试都不会重载当前桌面的 systemd 用户服务。
 - `tests/startup.sh` 在隔离的 Ubuntu 模式无头 GNOME Shell 中验证加载与符号绑定。
 - `tests/headless.sh` 在双虚拟屏混合缩放（`125%` 和 `166.67%`）下回放合成输入，并与基线（`WPL_BASELINE=1`）对照相对位移投递。
+- `WPL_DELAYED_LAYOUT=1` 模拟检查启动状态时屏幕布局仍在切换，验证保护标记在布局恢复前保留、恢复后清除。
+
+### GitHub Actions
+
+[CI 工作流](.github/workflows/ci.yml) 在推送、拉取请求和手动运行时检查格式、Bash 语法、编译、单元测试、clang-tidy、ASan 和 UBSan。另一个任务在 Ubuntu 26.10 容器中以普通用户运行兼容性、安装、启动及输入回放测试。每周一 04:17 UTC 单独运行该任务，检查软件包更新。
+
+回放使用模拟的 USB 鼠标信息。CI 无需实体鼠标，也不会连接你的桌面。CI 结果不能替代升级后对本机运行环境的检查。
 
 ## 安装与启用
 
@@ -82,6 +93,7 @@ test -e ~/.config/winpointer4linux/config.ini || install -m 600 config.example.i
 
 ```bash
 ~/.local/bin/winpointer4linux status
+~/.local/bin/winpointer4linux check
 ~/.local/bin/winpointer4linux devices
 ~/.local/bin/winpointer4linux config
 ~/.local/bin/winpointer4linux doctor
@@ -90,12 +102,13 @@ test -e ~/.config/winpointer4linux/config.ini || install -m 600 config.example.i
 | 命令 | 说明 |
 | --- | --- |
 | `status` | 查看 Ubuntu 登录配置是否启用、当前运行的 Shell 是否已加载适配库，以及是否存在启动标记或版本变更提示。 |
+| `check` | 在临时目录、独立 D-Bus 和虚拟屏中测试已安装的库。失败时退出码为非零，不修改登录配置、启动标记或验证记录。 |
 | `devices` | 列出检测到的鼠标/触控板设备节点，并显示按当前配置归属为 `Windows` 或 `Native`。 |
 | `config` | 输出配置文件路径、速度档位、EPP 状态和 DPI 模式。 |
-| `doctor` | 依次输出 `config`、`status`、`devices` 以及当前运行时文件标识。 |
-| `enable` | 校验配置和运行时文件，写入 `tested-runtime`，安装 systemd drop-in 并重载 `systemd --user`。 |
+| `doctor` | 输出配置、加载状态、软件包版本、运行时指纹和设备分类。 |
+| `enable` | 校验配置并自动执行隔离兼容性检查。仅在检查通过且 systemd 重载成功后更新 `tested-runtime` 并清除旧的启动标记。 |
 | `disable` | 移除 drop-in、`tested-runtime` 和 `startup-pending`，并重载 `systemd --user`。 |
-| `uninstall` | 执行 `disable` 并删除已安装的可执行文件、共享库和上游许可副本，保留 `~/.config/winpointer4linux/config.ini`。 |
+| `uninstall` | 执行 `disable` 并删除已安装的可执行文件、检查脚本、共享库和上游许可副本，保留 `~/.config/winpointer4linux/config.ini`。 |
 
 状态说明：
 
@@ -140,16 +153,20 @@ epp=true
 - 名称中包含 `touchpad`、`trackpad`、`keyboard`、`virtual`、`tablet`、`trackpoint`（不区分大小写）的设备默认走原生路径。
 - ATK RS7 Air（`373b:1220`）的鼠标接口与键盘共用设备 ID，默认走原生路径，如需覆盖可配置 `include=373b:1220;`。
 
-## 恢复与卸载
+## GNOME 升级与恢复
+
+升级后先运行 `~/.local/bin/winpointer4linux check`。它检查 GNOME 主版本、系统服务命令和必需的运行库，再启动临时 GNOME Shell，检查屏幕布局、监视器信号和五个 libinput 符号的实际绑定。通过后可运行 `enable` 更新记录。新主版本（如 GNOME 52）需先适配，不能用 `enable` 绕过检查。
+
+旧版 `tested-runtime` 不会自动迁移。首次安装新版后请运行一次 `enable`，否则下次登录使用原生输入。当前桌面不受影响。登录时只检查已验证的记录，不启动额外的 Shell。
 
 在预加载适配库前，`--preflight` 会检查：
 
 1. 当前 `LD_PRELOAD` 为空，且适配库路径不含空格、冒号、制表符或换行符。
 2. `config.ini` 合法。
-3. `/usr/bin/gnome-shell`、`libshell-51.so`、`libmutter-51.so.0`、`libmutter-clutter-51.so.0`、`libinput.so.10` 和 `libwinpointer4linux-gnome.so` 的文件标识（inode、大小与 mtime）与 `~/.config/winpointer4linux/tested-runtime` 一致。
+3. GNOME Shell、Mutter、libinput 的软件包版本，以及系统 Shell 服务模板、Ubuntu 模式配置、Shell 可执行文件、Shell/Mutter/Clutter 库、libinput 和适配库的 inode、大小、mtime 与 SHA-256 均匹配 `~/.config/winpointer4linux/tested-runtime`。
 4. 不存在残留的 `~/.config/winpointer4linux/startup-pending` 启动标记。
 
-检查通过后会原子创建 `startup-pending`，并在 Shell 成功初始化、稳定运行约 10 秒后清除。系统升级 GNOME、Mutter 或 libinput 后，请先重跑隔离测试，确认兼容后再执行 `enable` 以更新 `tested-runtime`。
+检查通过后会原子创建 `startup-pending`。Shell 初始化约 10 秒后，如果屏幕布局有效，就会清除该标记。如果当时布局不可用，后续每隔约 10 秒重试，直到布局恢复。系统升级 GNOME、Mutter 或 libinput 后，请先重跑隔离测试，确认兼容后再执行 `enable` 以更新 `tested-runtime`。
 
 ```bash
 # 禁用（下次登录生效）
@@ -177,8 +194,16 @@ epp=true
 
 可通过 `sudo apt install clang-format clang-tidy clangd` 安装开发辅助工具。`clang-tidy` 与 `clangd` 共用 `build/compile_commands.json`。
 
+C++ 使用 Allman 风格，缩进与续行使用 Tab，Tab 宽度为 4 列，行宽上限为 100 列。格式化脚本使用 `clang-format`（实测 22），只处理 `src/` 和 `tests/` 下的 `.cpp` 与 `.hpp` 文件，无需先构建项目。
+
 ```bash
-clang-format --dry-run -Werror src/*.cpp src/*.hpp tests/*.cpp
+./scripts/format.sh          # 格式化
+./scripts/format.sh --check  # 只检查，格式不符时返回非零退出码
+```
+
+已配置的 CMake 构建目录也可用 `cmake --build build --target format` 或 `cmake --build build --target format-check`。静态分析和运行时检查可单独执行。
+
+```bash
 clang-tidy -p build src/*.cpp
 clangd --check=src/adapter.cpp --compile-commands-dir=build --tweaks=-ExpandDeducedType
 
