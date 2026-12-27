@@ -47,7 +47,7 @@ Choose one command from the project directory.
 
 | Command | Purpose |
 | --- | --- |
-| `./install.sh install` | Install or reinstall the current checkout. Initializes submodules and builds in a separate `build-install/` directory. |
+| `./install.sh install` | Install or reinstall the current checkout. Initializes submodules and builds in `build/install/`. |
 | `./install.sh update` | Run `git pull --ff-only` on the current branch, then run the updated installer. Stops if the branch has diverged. |
 | `./install.sh uninstall` | Use the installed program to disable and remove it. Keeps the configuration and checkout, with no rebuild. |
 
@@ -63,6 +63,8 @@ To run the development tests, install the additional test dependencies and initi
 sudo apt install --no-install-recommends libgtest-dev libsdl3-dev xwayland libglib2.0-bin x11-utils
 git submodule update --init --recursive
 ```
+
+All build outputs live under `build/`. The development build uses that directory directly. The installer and sanitizer builds keep separate CMake caches in `build/install/` and `build/sanitize/`.
 
 Configure, build, and run unit and isolated headless integration tests:
 
@@ -225,10 +227,10 @@ With a configured build tree, use `cmake --build build --target format` or `cmak
 clang-tidy -p build src/*.cpp
 clangd --check=src/adapter.cpp --compile-commands-dir=build --tweaks=-ExpandDeducedType
 
-cmake -S . -B build-sanitize -G Ninja \
+cmake -S . -B build/sanitize -G Ninja \
     -DCMAKE_CXX_FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-cmake --build build-sanitize --target motion_test windows_pointer_engine_test
-ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build-sanitize --output-on-failure
+cmake --build build/sanitize --target motion_test windows_pointer_engine_test
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build/sanitize --output-on-failure
 ```
 
 `--tweaks=-ExpandDeducedType` skips a clangd 22 refactoring self-test that cannot expand certain function pointer types while still verifying flags, syntax, and indexing.

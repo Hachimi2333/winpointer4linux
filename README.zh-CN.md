@@ -47,7 +47,7 @@ cd winpointer4linux
 
 | 命令 | 用途 |
 | --- | --- |
-| `./install.sh install` | 安装或重装当前源码，自动初始化子模块，在独立的 `build-install/` 目录中编译。 |
+| `./install.sh install` | 安装或重装当前源码，自动初始化子模块，在 `build/install/` 中编译。 |
 | `./install.sh update` | 执行 `git pull --ff-only` 更新当前分支，再用拉取后的脚本安装。分支已分叉时停止。 |
 | `./install.sh uninstall` | 调用已安装程序禁用并卸载，保留配置和源码，无需重新构建。 |
 
@@ -63,6 +63,8 @@ cd winpointer4linux
 sudo apt install --no-install-recommends libgtest-dev libsdl3-dev xwayland libglib2.0-bin x11-utils
 git submodule update --init --recursive
 ```
+
+所有构建产物都放在 `build/` 下。开发构建直接使用该目录，安装构建和 ASan／UBSan 测试分别在 `build/install/` 和 `build/sanitize/` 中维护独立的 CMake 缓存。
 
 配置、构建并运行单元测试与隔离无头测试：
 
@@ -225,10 +227,10 @@ C++ 使用 Allman 风格，缩进与续行使用 Tab，Tab 宽度为 4 列，行
 clang-tidy -p build src/*.cpp
 clangd --check=src/adapter.cpp --compile-commands-dir=build --tweaks=-ExpandDeducedType
 
-cmake -S . -B build-sanitize -G Ninja \
+cmake -S . -B build/sanitize -G Ninja \
     -DCMAKE_CXX_FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-cmake --build build-sanitize --target motion_test windows_pointer_engine_test
-ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build-sanitize --output-on-failure
+cmake --build build/sanitize --target motion_test windows_pointer_engine_test
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build/sanitize --output-on-failure
 ```
 
 `--tweaks=-ExpandDeducedType` 用于跳过 clangd 22 无法展开部分函数指针类型的重构自测，同时仍会检查编译参数、语法和索引。

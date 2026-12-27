@@ -33,6 +33,8 @@ unit="$XDG_CONFIG_HOME/systemd/user/org.gnome.Shell@ubuntu.service.d/90-winpoint
 "$installer" --help
 if "$installer" uninstall extra; then exit 1; fi
 "$installer" install
+grep -qx 'BUILD_TESTING:BOOL=OFF' "$checkout/build/install/CMakeCache.txt"
+test ! -e "$checkout/build/CMakeCache.txt"
 test -x "$app"
 test -f "$unit"
 cmp "$checkout/config.example.ini" "$config"
