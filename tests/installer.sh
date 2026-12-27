@@ -14,7 +14,8 @@ checkout="$dir/checkout"
 git init -q -b main "$upstream"
 git -C "$upstream" config user.name "Installer test"
 git -C "$upstream" config user.email "installer@example.invalid"
-cp -R .gitignore CMakeLists.txt config.example.ini install.sh scripts src "$upstream/"
+cp -R .gitignore CMakeLists.txt CMakePresets.json config.example.ini install.sh scripts src \
+	"$upstream/"
 git -C "$upstream" submodule add -q "$PWD/third_party/windows-pointer-linux" \
 	third_party/windows-pointer-linux
 git -C "$upstream" add .

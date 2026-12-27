@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 20
     env:
       CXX: g++-15
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -39,22 +40,11 @@ jobs:
           PATH="/usr/lib/llvm-22/bin:$PATH" ./scripts/format.sh --check
           for script in install.sh scripts/*.sh tests/*.sh; do bash -n "$script"; done
       - name: Build and test
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-          cmake --build build --parallel 2
-          ctest --test-dir build --no-tests=error --output-on-failure
+        run: cmake --workflow --preset dev
       - name: Run static analysis
         run: clang-tidy-22 -p build --warnings-as-errors='*' src/*.cpp
       - name: Test with AddressSanitizer and UndefinedBehaviorSanitizer
-        env:
-          ASAN_OPTIONS: detect_leaks=1
-          UBSAN_OPTIONS: halt_on_error=1
-        run: |
-          cmake -S . -B build/sanitize -G Ninja \
-            -DCMAKE_CXX_FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-          cmake --build build/sanitize --parallel 2 --target motion_test windows_pointer_engine_test
-          ctest --test-dir build/sanitize --no-tests=error --output-on-failure
+        run: cmake --workflow --preset sanitize
 
   gnome:
     name: GNOME 51 on Ubuntu 26.10
@@ -100,8 +90,8 @@ jobs:
       - name: Build as an unprivileged user
         run: |
           chown -R wpltest:wpltest "$GITHUB_WORKSPACE"
-          runuser -u wpltest -- cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          runuser -u wpltest -- cmake --build build --parallel 2
+          runuser -u wpltest -- cmake --preset dev
+          runuser -u wpltest -- cmake --build --preset dev --parallel 2
       - name: Check Shell startup and libinput bindings
         id: probe
         run: runuser -u wpltest -- build/winpointer4linux check

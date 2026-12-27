@@ -54,9 +54,8 @@ fi
 	die "Missing pointer engine. Clone the repository with --recurse-submodules."
 
 # Keep the user's development build and its test options intact.
-build_dir=build/install
-cmake -S . -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
-cmake --build "$build_dir"
+cmake --preset installer
+cmake --build --preset installer
 
 mkdir -p -- "$prefix"
 work=$(mktemp -d "$prefix/.winpointer4linux.XXXXXXXX")
@@ -80,7 +79,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 unset DESTDIR
-cmake --install "$build_dir" --prefix "$stage"
+cmake --install build/install --prefix "$stage"
 # Validate the real user configuration, then probe the staged library in isolation.
 "$stage/bin/winpointer4linux" config
 HOME="$work" "$stage/bin/winpointer4linux" check

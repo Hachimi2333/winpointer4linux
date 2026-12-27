@@ -1,0 +1,83 @@
+{
+	"version": 6,
+	"cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+	"configurePresets": [
+		{
+			"name": "dev",
+			"displayName": "Development (RelWithDebInfo)",
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
+				"CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+				"BUILD_TESTING": "ON"
+			}
+		},
+		{
+			"name": "installer",
+			"displayName": "Installer build (no tests)",
+			"description": "Build the files used by install.sh without installing them.",
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build/install",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
+				"BUILD_TESTING": "OFF"
+			}
+		},
+		{
+			"name": "sanitize",
+			"displayName": "Unit tests with ASan and UBSan",
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build/sanitize",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug",
+				"CMAKE_CXX_FLAGS_DEBUG": "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer",
+				"BUILD_TESTING": "ON"
+			}
+		}
+	],
+	"buildPresets": [
+		{ "name": "dev", "configurePreset": "dev" },
+		{ "name": "installer", "configurePreset": "installer" },
+		{
+			"name": "sanitize",
+			"configurePreset": "sanitize",
+			"targets": ["motion_test", "windows_pointer_engine_test"]
+		}
+	],
+	"testPresets": [
+		{
+			"name": "dev",
+			"configurePreset": "dev",
+			"output": { "outputOnFailure": true },
+			"execution": { "noTestsAction": "error" }
+		},
+		{
+			"name": "sanitize",
+			"inherits": "dev",
+			"configurePreset": "sanitize",
+			"environment": {
+				"ASAN_OPTIONS": "detect_leaks=1",
+				"UBSAN_OPTIONS": "halt_on_error=1"
+			}
+		}
+	],
+	"workflowPresets": [
+		{
+			"name": "dev",
+			"steps": [
+				{ "type": "configure", "name": "dev" },
+				{ "type": "build", "name": "dev" },
+				{ "type": "test", "name": "dev" }
+			]
+		},
+		{
+			"name": "sanitize",
+			"steps": [
+				{ "type": "configure", "name": "sanitize" },
+				{ "type": "build", "name": "sanitize" },
+				{ "type": "test", "name": "sanitize" }
+			]
+		}
+	]
+}

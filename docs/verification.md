@@ -10,30 +10,35 @@ Start with the [build prerequisites](../README.md#prerequisites). Install `libgt
 sudo apt install --no-install-recommends libgtest-dev libsdl3-dev xwayland libglib2.0-bin x11-utils
 ```
 
-Initialize the pinned engine, build the development targets and run both test suites.
+Initialize the pinned engine. The `dev` workflow configures Ninja, builds the development targets and runs both test suites.
 
 ```bash
 git submodule update --init --recursive
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-	-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build build
-ctest --test-dir build --no-tests=error --output-on-failure
+cmake --workflow --preset dev
 ```
 
-| Directory | Purpose |
-| --- | --- |
-| `build/` | Normal development build, CTest discovery, CLI, adapter, test fixtures and `compile_commands.json` |
-| `build/install/` | Installer's independent CMake cache with `BUILD_TESTING=OFF` |
-| `build/sanitize/` | Instrumented tests with ASan and UBSan, isolated from the normal binaries |
+To run individual steps, use `cmake --preset dev`, `cmake --build --preset dev` and `ctest --preset dev`. Both test presets print failures and treat missing tests as an error.
 
-All three live under the same top-level directory. CMake caches contain absolute paths. When changing the layout, regenerate the affected build from source instead of moving the cache. Cleaning generated files in this checkout leaves the installed program under `~/.local` intact.
+| [Preset](../CMakePresets.json) | Directory | Purpose |
+| --- | --- | --- |
+| `dev` | `build/` | RelWithDebInfo, CLI, adapter, test fixtures and `compile_commands.json` |
+| `installer` | `build/install/` | RelWithDebInfo with `BUILD_TESTING=OFF`. Building this preset alone installs nothing. |
+| `sanitize` | `build/sanitize/` | Only the two unit test targets and their dependencies, with ASan and UBSan |
+
+All three caches live under one `build/` directory. To reset just the development configuration, run `cmake --fresh --preset dev`. Deleting the entire directory clears all three builds and leaves the installed program under `~/.local` intact.
+
+## VS Code
+
+Open the repository root. The [workspace settings](../.vscode/settings.json) select preset mode and disable configuration on open. With [CMake Tools](https://github.com/microsoft/vscode-cmake-tools/blob/main/docs/cmake-presets.md), run **CMake: Select Configure Preset** and choose **Development (RelWithDebInfo)** (`dev`). Run **CMake: Configure** to generate the compilation database, then **CMake: Build**. Use the matching `dev` build and test presets if prompted.
+
+For personal overrides, use the ignored `CMakeUserPresets.json` in the repository root. Give a custom build its own directory under `build/` so it cannot overwrite the shared caches.
 
 ## Select checks for the change
 
 | Change | Command | Evidence to look for |
 | --- | --- | --- |
 | C++ formatting and diagnostics | `./scripts/format.sh --check` and [static analysis](#static-analysis-and-sanitizers) | Formatting matches the repository policy and no project warning is promoted to an error. CI uses LLVM 22. |
-| Motion, device filtering or compatibility rules | `ctest --test-dir build --output-on-failure --no-tests=error` | Upstream and project tests run, including negative cases and fallback behavior. |
+| Motion, device filtering or compatibility rules | `ctest --preset dev` | Upstream and project tests run, including negative cases and fallback behavior. |
 | CLI and systemd behavior | `tests/install.sh` | Reject invalid input, modified library contents and incomplete probes. Verify the offline service definition, rollback, startup marker and uninstall. |
 | Root installer and Git updates | `tests/installer.sh` | Install in a throwaway checkout, fast-forward from a local remote, exercise the new installer, force reload failure and verify inode and configuration preservation. |
 | GNOME symbols, display signals or package detection | `build/winpointer4linux check` | The build-tree library starts in a private Ubuntu-mode Shell. Five symbol bindings pass and the runtime stays unchanged during the probe. |
@@ -56,11 +61,7 @@ clangd --check=src/adapter.cpp --compile-commands-dir=build --tweaks=-ExpandDedu
 Run AddressSanitizer and UndefinedBehaviorSanitizer on the two test targets. Keep these flags out of the library loaded by GNOME Shell.
 
 ```bash
-cmake -S . -B build/sanitize -G Ninja \
-	-DCMAKE_CXX_FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-cmake --build build/sanitize --target motion_test windows_pointer_engine_test
-ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
-	ctest --test-dir build/sanitize --no-tests=error --output-on-failure
+cmake --workflow --preset sanitize
 ```
 
 ## Replay input without physical hardware

@@ -59,7 +59,9 @@ Installation and updates validate your configuration and probe GNOME compatibili
 
 ## Development Build and Verification
 
-Follow the [development build instructions](docs/verification.md#build-once-for-development) for test dependencies, submodules, CMake and CTest. You can [test the adapter in isolation](docs/verification.md#select-checks-for-the-change) without installing it. The command `build/winpointer4linux check` probes the build-tree library. The installed command checks the copy under `~/.local`.
+After [setting up the test dependencies and submodule](docs/verification.md#build-once-for-development), run `cmake --workflow --preset dev` to configure, build and test. In [VS Code](docs/verification.md#vs-code), select `dev` and run **CMake: Configure**. This workspace disables automatic configuration on open.
+
+You can [test the adapter in isolation](docs/verification.md#select-checks-for-the-change) without installing it. The command `build/winpointer4linux check` probes the build-tree library. The installed command checks the copy under `~/.local`.
 
 [GitHub Actions](.github/workflows/ci.yml) runs the C++ checks and an isolated Ubuntu 26.10 session. See [CI coverage and limitations](docs/verification.md#what-ci-can-establish) for the weekly GNOME checks and physical-device testing.
 

@@ -59,7 +59,9 @@ cd winpointer4linux
 
 ## 开发构建与验证
 
-[开发构建步骤（英文）](docs/verification.md#build-once-for-development)列出了测试依赖、子模块初始化、CMake 构建和 CTest 命令。无需安装即可[运行隔离测试](docs/verification.md#select-checks-for-the-change)。`build/winpointer4linux check` 检查构建目录中的库，已安装的命令检查 `~/.local` 中的库。
+按[开发构建步骤（英文）](docs/verification.md#build-once-for-development)准备测试依赖和子模块后，运行 `cmake --workflow --preset dev` 即可完成配置、构建和测试。在 [VS Code](docs/verification.md#vs-code) 中选择 `dev` 预设并运行 **CMake: Configure**。此工作区在打开时不会自动配置。
+
+无需安装即可[运行隔离测试](docs/verification.md#select-checks-for-the-change)。`build/winpointer4linux check` 检查构建目录中的库，已安装的命令检查 `~/.local` 中的库。
 
 [GitHub Actions](.github/workflows/ci.yml) 运行 C++ 检查和 Ubuntu 26.10 隔离会话测试。每周 GNOME 检查的范围和需要实体鼠标验证的场景见 [CI 验证说明](docs/verification.md#what-ci-can-establish)。
 

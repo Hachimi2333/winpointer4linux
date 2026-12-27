@@ -26,15 +26,12 @@ The pointer engine is pinned as a submodule at `third_party/windows-pointer-linu
 
 - Use C++23, Allman braces, literal tabs for indentation and continuation, a tab width of 4 and a 100-column limit. Follow [.clang-format](.clang-format) and [.editorconfig](.editorconfig). Use tabs for Bash and CMake indentation and spaces for YAML.
 - `./scripts/format.sh` rewrites all C++ sources and headers under `src/` and `tests/`. For focused edits, use `clang-format -i --style=file <file>` and review the diff.
-- Use one top-level `build/` directory. The development build and `compile_commands.json` live directly there. Keep installer and sanitizer caches in `build/install/` and `build/sanitize/`. Keep generated files out of commits.
+- Use the shared [CMake presets](CMakePresets.json). The `dev` preset writes to `build/` and generates `build/compile_commands.json`. Keep the `installer` and `sanitize` caches in `build/install/` and `build/sanitize/`. Keep generated files and personal presets out of commits.
 
-Run development commands from the repository root. Initialize missing submodules with `git submodule update --init --recursive`.
+Initialize missing submodules with `git submodule update --init --recursive`. Run the development workflow from the repository root to configure, build and test.
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-	-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build build
-ctest --test-dir build --no-tests=error --output-on-failure
+cmake --workflow --preset dev
 ```
 
 ## Verification and handoff

@@ -43,7 +43,7 @@ The project adds no separate daemon, system-wide service, login session, udev ru
 | Location | What happens |
 | --- | --- |
 | Checkout and `.git/` | `install` initializes or updates the pinned Git submodule. `update` first runs `git pull --ff-only` on the current branch and invokes the updated installer. Git may contact the configured remotes. Uninstall leaves the checkout intact. |
-| `build/` in the checkout | Development files live directly here. The installer builds under `build/install/`. Optional ASan and UBSan tests use `build/sanitize/`. These caches and logs survive uninstall. |
+| `build/` in the checkout | The [CMake presets](../CMakePresets.json) put development files directly here, installer output in `build/install/` and instrumented tests in `build/sanitize/`. These caches and logs survive uninstall. |
 | `~/.local/.winpointer4linux.XXXXXXXX/` | A randomly named staging directory holds a candidate installation under `.local/` and hard links to previous program files under `old/`. The installer's exit handler normally removes it. |
 | A private directory from `mktemp -d` | The GNOME probe uses a temporary home, runtime, settings and cache directories, a private session bus, a virtual monitor, `bus.conf`, `shell.log` and `bind.<pid>` logs. It stops its own Shell and normally removes the directory on exit. |
 | User journal | GNOME and systemd can retain diagnostic messages, such as initialization, speed, EPP and display count. Journal retention is managed by the system. Uninstall does not erase logs. |
